@@ -1,1 +1,1 @@
-{ "view": "side" }
+{ "view": "side", "rotate": { "nose": [-55, 0, 0] }, "move": { "nose": [0, 2, 1] }, "keep": 0.85 }

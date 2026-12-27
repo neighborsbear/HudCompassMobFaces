@@ -1,1 +1,1 @@
-{ "parts": ["*"], "view": "front" }
+{ "parts": ["body"], "hide": ["left_arm", "right_arm"], "view": "front" }

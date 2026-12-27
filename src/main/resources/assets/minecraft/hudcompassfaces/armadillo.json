@@ -1,1 +1,1 @@
-{ "parts": ["*"], "view": "side" }
+{ "parts": ["body"], "hide": ["tail"], "view": "side", "length": 0.6 }

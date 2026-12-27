@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 /** Finds the part of a mob's model that carries its face, whatever kind of model the mob uses. */
-final class HeadFinder {
+public final class HeadFinder {
     record Named<T>(String name, T part, int depth) {}
 
     private HeadFinder() {}
@@ -71,18 +71,18 @@ final class HeadFinder {
      * so the game itself can draw the head exactly as it looks in the world. Returns a task that undoes it, or null
      * when the model has no head to keep.
      */
-    static Runnable isolateHead(Object model, List<?> layers, List<String> wanted) {
-        List<ModelPart> heads = find(model, wanted);
+    static Runnable isolateHead(Object model, List<?> layers, IconSpec spec) {
+        List<ModelPart> heads = find(model, spec.parts());
         if (heads.isEmpty()) return null;
         Map<ModelPart, Boolean> before = new IdentityHashMap<>();
-        drawOnly(model, heads, before);
+        drawOnly(model, heads, spec.hide(), before);
         for (Object layer : layers) {
             for (Class<?> c = layer.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
                 for (Field field : c.getDeclaredFields()) {
                     if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
                     try {
                         field.setAccessible(true);
-                        if (field.get(layer) instanceof EntityModel<?> own && own != model) drawOnly(own, find(own, wanted), before);
+                        if (field.get(layer) instanceof EntityModel<?> own && own != model) drawOnly(own, find(own, spec.parts()), spec.hide(), before);
                     } catch (Exception ignored) {
                     }
                 }
@@ -91,13 +91,13 @@ final class HeadFinder {
         return () -> before.forEach((part, skip) -> part.skipDraw = skip);
     }
 
-    private static void drawOnly(Object model, List<ModelPart> heads, Map<ModelPart, Boolean> before) {
+    private static void drawOnly(Object model, List<ModelPart> heads, List<String> hide, Map<ModelPart, Boolean> before) {
         List<Named<ModelPart>> all = new ArrayList<>();
         collect(model, all, 0);
         Set<ModelPart> keep = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ModelPart head : heads) {
             head.getAllParts().forEach(keep::add);
-            equipment(head).forEach(keep::remove);
+            leftOut(head, hide).forEach(p -> p.getAllParts().forEach(keep::remove));
         }
         for (Named<ModelPart> n : all) {
             if (keep.contains(n.part)) continue;
@@ -106,11 +106,11 @@ final class HeadFinder {
         }
     }
 
-    /** Saddles, bridles and reins inside a part, which are hidden on the icon. */
-    static List<ModelPart> equipment(ModelPart part) {
+    /** What the icon leaves out of a part: saddles, bridles, reins and anything the hints ask to hide. */
+    static List<ModelPart> leftOut(ModelPart part, List<String> hide) {
         List<Named<ModelPart>> all = new ArrayList<>();
         addTree("", part, 0, all);
-        return all.stream().filter(n -> n.name.matches("(?i).*(saddle|bridle|reins).*")).map(Named::part).toList();
+        return all.stream().filter(n -> hide.contains(n.name) || n.name.matches("(?i).*(saddle|bridle|reins).*")).map(Named::part).toList();
     }
 
     /** The model part with this name, or null. */
@@ -185,7 +185,7 @@ final class HeadFinder {
      * GeckoLib support without a dependency: hides every bone outside the head and returns a task that undoes it.
      * Returns null when the renderer is not a GeckoLib one or no head bone is found.
      */
-    static Runnable isolateGeckoHead(Object renderer, List<String> wanted) {
+    static Runnable isolateGeckoHead(Object renderer, IconSpec spec) {
         try {
             Object model = call(renderer, "getGeoModel");
             Collection<?> bones = (Collection<?>) call(call(model, "getAnimationProcessor"), "getRegisteredBones");
@@ -196,25 +196,46 @@ final class HeadFinder {
                 named.add(new Named<>((String) call(bone, "getName"), bone, depth));
             }
             List<Object> heads = new ArrayList<>();
-            for (String name : wanted) named.stream().filter(n -> n.name.equals(name)).forEach(n -> heads.add(n.part));
+            for (String name : spec.parts()) named.stream().filter(n -> n.name.equals(name)).forEach(n -> heads.add(n.part));
             if (heads.isEmpty()) {
                 Object head = best(named.stream().filter(n -> hasCubes(n.part)).toList());
                 if (head == null) return null;
                 heads.add(head);
             }
 
+            List<Object> leftOut = named.stream().filter(n -> spec.hide().contains(n.name)).map(Named::part).toList();
             List<Runnable> undo = new ArrayList<>();
             for (Object bone : bones) {
                 boolean hidden = (boolean) call(bone, "isHidden"), children = (boolean) call(bone, "isHidingChildren");
                 undo.add(() -> hide(bone, hidden, children));
             }
             for (Object bone : bones) {
+                if (hasAncestor(bone, leftOut::contains)) {
+                    hide(bone, true, true);
+                    continue;
+                }
                 boolean inHead = hasAncestor(bone, heads::contains);
                 if (!inHead) hide(bone, true, heads.stream().noneMatch(h -> hasAncestor(h, a -> a == bone)));
             }
             return () -> undo.forEach(Runnable::run);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
+        }
+    }
+
+    /** Puts every bone of a GeckoLib model back where the model file has it. */
+    public static void restGeckoBones(Object model) {
+        try {
+            for (Object bone : (Collection<?>) call(call(model, "getAnimationProcessor"), "getRegisteredBones")) {
+                Object rest = call(bone, "getInitialSnapshot");
+                if (rest == null) continue;
+                for (String axis : new String[]{"X", "Y", "Z"}) {
+                    bone.getClass().getMethod("setRot" + axis, float.class).invoke(bone, call(rest, "getRot" + axis));
+                    bone.getClass().getMethod("setPos" + axis, float.class).invoke(bone, call(rest, "getOffset" + axis));
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Another GeckoLib version; the icon then shows the mob's current pose.
         }
     }
 

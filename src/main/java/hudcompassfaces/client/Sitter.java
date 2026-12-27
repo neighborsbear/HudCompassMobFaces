@@ -63,6 +63,8 @@ final class Sitter {
         if (copy instanceof Mob mob) mob.setBaby(original.isBaby());
         copy.setPos(original.position());
         copy.setOldPosAndRot();
+        // A bee in the air leans forward and shows its back.
+        copy.setOnGround(true);
         // Fish on dry land are drawn lying on their side.
         if (copy instanceof WaterAnimal) ((EntityAccessor) copy).hudcompassfaces$setInWater(true);
         // A shut shulker is just a box, so let it peek out of its shell.
