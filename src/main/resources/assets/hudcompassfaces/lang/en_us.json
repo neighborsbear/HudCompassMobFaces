@@ -1,0 +1,12 @@
+{
+  "hudcompassfaces.configuration.title": "Hud Compass Mob Faces",
+  "hudcompassfaces.config.iconMode": "Icon mode",
+  "hudcompassfaces.config.showHostile": "Show hostile mobs",
+  "hudcompassfaces.config.showPeaceful": "Show other mobs",
+  "hudcompassfaces.config.showPlayers": "Show players",
+  "hudcompassfaces.config.range": "Range (blocks)",
+  "hudcompassfaces.config.maxIcons": "Maximum icons",
+  "hudcompassfaces.config.iconSize": "Icon size",
+  "hudcompassfaces.config.hidden": "Hidden mobs",
+  "curios.identifier.compass": "Compass"
+}

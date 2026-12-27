@@ -1,0 +1,12 @@
+{
+  "hudcompassfaces.configuration.title": "Hud Compass 몹 얼굴 설정",
+  "hudcompassfaces.config.iconMode": "아이콘 방식",
+  "hudcompassfaces.config.showHostile": "적대적인 몹 표시",
+  "hudcompassfaces.config.showPeaceful": "그 외 몹 표시",
+  "hudcompassfaces.config.showPlayers": "플레이어 표시",
+  "hudcompassfaces.config.range": "표시 거리(블록)",
+  "hudcompassfaces.config.maxIcons": "최대 아이콘 수",
+  "hudcompassfaces.config.iconSize": "아이콘 크기",
+  "hudcompassfaces.config.hidden": "숨길 몹",
+  "curios.identifier.compass": "나침반"
+}

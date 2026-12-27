@@ -1,0 +1,37 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="hudcompassfaces"
+version="${version}"
+displayName="Hud Compass Mob Faces"
+description='''Shows the faces of nearby mobs, including modded ones, on the HUD Compass bar.'''
+
+[[mixins]]
+config="hudcompassfaces.mixins.json"
+
+[[dependencies.hudcompassfaces]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.hudcompassfaces]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.hudcompassfaces]]
+modId="hudcompass"
+type="required"
+versionRange="[0.6.1,0.7)"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.hudcompassfaces]]
+modId="curios"
+type="optional"
+versionRange="[9,)"
+ordering="NONE"
+side="BOTH"
