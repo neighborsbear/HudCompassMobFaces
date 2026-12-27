@@ -93,11 +93,9 @@ public final class MobFaceOverlay {
             int side = 8 * Math.max(1, Math.round(size * guiScale / 8f));
             PlayerFaceRenderer.draw(graphics, player.getSkin(), -side / 2, -side / 2, side);
         } else if ((icon = MobIcons.get(entity)) != null) {
-            int longest = Math.max(icon.width(), icon.height()), room = size * guiScale;
-            int zoom = Math.max(1, Math.round((float) room / longest)), shrink = 1;
-            while (longest * zoom / shrink > room * 1.3f) shrink++;
-            int w = icon.width() * zoom / shrink, h = icon.height() * zoom / shrink;
-            graphics.blit(icon.location(), -w / 2, -h / 2, w, h, 0, 0, icon.width(), icon.height(), icon.width(), icon.height());
+            var texture = icon.texture(size * guiScale, FacesConfig.BORDER.get() * Math.max(1, guiScale / 2), FacesConfig.borderColor());
+            int w = icon.width, h = icon.height;
+            graphics.blit(texture, -w / 2, -h / 2, w, h, 0, 0, w, h, w, h);
         } else {
             int r = 2 * guiScale;
             graphics.fill(-r, -r, r, r, entity instanceof Enemy ? 0xFFE04040 : 0xFF50C050);

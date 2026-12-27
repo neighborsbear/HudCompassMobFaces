@@ -8,5 +8,7 @@
   "hudcompassfaces.config.maxIcons": "최대 아이콘 수",
   "hudcompassfaces.config.iconSize": "아이콘 크기",
   "hudcompassfaces.config.hidden": "숨길 몹",
-  "curios.identifier.compass": "나침반"
+  "curios.identifier.compass": "나침반",
+  "hudcompassfaces.config.border": "테두리 두께(0이면 없음)",
+  "hudcompassfaces.config.borderColor": "테두리 색"
 }

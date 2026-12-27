@@ -1,1 +1,1 @@
-{ "view": "front" }
+{ "parts": ["head"], "view": "front", "rotate": { "head": [0, 0, 0] } }

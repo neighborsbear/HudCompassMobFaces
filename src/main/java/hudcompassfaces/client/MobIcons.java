@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -29,10 +30,74 @@ public final class MobIcons {
     private static final int MAX_CACHED = 256;
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    private record Key(EntityType<?> type, ResourceLocation skin, FacesConfig.IconMode mode) {}
-    /** location is null when generation failed, so the overlay falls back to a dot. */
-    public record Icon(ResourceLocation location, int width, int height) {}
-    private static final Icon FAILED = new Icon(null, 0, 0);
+    private record Key(EntityType<?> type, ResourceLocation skin, Object look, FacesConfig.IconMode mode) {}
+    private static final Icon FAILED = new Icon(null, 1);
+
+    /** An icon's pixels, plus the texture drawn from them at the size the screen currently needs. */
+    public static final class Icon {
+        /** Null when no icon could be made, so the overlay falls back to a dot. */
+        final NativeImage pixels;
+        /** Icon pixels per texture pixel. */
+        private final int density;
+        private List<Integer> madeFor;
+        private ResourceLocation location;
+        int width, height;
+
+        Icon(NativeImage pixels, int density) {
+            this.pixels = pixels;
+            this.density = density;
+        }
+
+        /**
+         * A texture to be shown one to one on screen pixels: enlarged by a whole number, with a border around it.
+         * @param room how many screen pixels the longer side should roughly take
+         */
+        ResourceLocation texture(int room, int border, int borderColor) {
+            List<Integer> wanted = List.of(room, border, borderColor);
+            if (wanted.equals(madeFor)) return location;
+            close();
+            madeFor = wanted;
+
+            int longest = Math.max(pixels.getWidth(), pixels.getHeight());
+            // Every texture pixel takes the same whole number of screen pixels, whatever the icon's density.
+            int zoom = Math.max(1, Math.round((float) room * density / longest)), skip = density;
+            while (zoom > 1 && longest * zoom / skip > room * 1.3f) zoom--;
+            while (longest * zoom / skip > room * 1.3f) skip++;
+            int w = Math.max(1, pixels.getWidth() * zoom / skip), h = Math.max(1, pixels.getHeight() * zoom / skip);
+            width = w + border * 2;
+            height = h + border * 2;
+            NativeImage image = new NativeImage(width, height, true);
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++) {
+                    int color = at(x - border, y - border, w, h, zoom, skip);
+                    if (color == 0 && border > 0 && touches(x - border, y - border, w, h, zoom, skip, border)) color = borderColor;
+                    image.setPixelRGBA(x, y, color);
+                }
+            location = ResourceLocation.fromNamespaceAndPath(HudCompassFaces.MODID, "icon/" + nextId++);
+            Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(image));
+            return location;
+        }
+
+        private int at(int x, int y, int w, int h, int zoom, int skip) {
+            if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+            int color = pixels.getPixelRGBA(Math.min((2 * x + 1) * skip / (2 * zoom), pixels.getWidth() - 1),
+                    Math.min((2 * y + 1) * skip / (2 * zoom), pixels.getHeight() - 1));
+            return color >>> 24 > 25 ? color : 0;
+        }
+
+        private boolean touches(int x, int y, int w, int h, int zoom, int skip, int border) {
+            for (int dy = -border; dy <= border; dy++)
+                for (int dx = -border; dx <= border; dx++)
+                    if (at(x + dx, y + dy, w, h, zoom, skip) != 0) return true;
+            return false;
+        }
+
+        private void close() {
+            if (location != null) Minecraft.getInstance().getTextureManager().release(location);
+            location = null;
+            madeFor = null;
+        }
+    }
 
     private static final Map<Key, Icon> ICONS = new LinkedHashMap<>(64, 0.75f, true);
     private static final Map<Key, LivingEntity> PENDING = new LinkedHashMap<>();
@@ -46,12 +111,12 @@ public final class MobIcons {
         if (mode == FacesConfig.IconMode.OFF) return null;
         Key key;
         try {
-            key = new Key(entity.getType(), renderer(entity).getTextureLocation(entity), mode);
+            key = new Key(entity.getType(), renderer(entity).getTextureLocation(entity), Sitter.look(entity), mode);
         } catch (Exception e) {
             return null;
         }
         Icon icon = ICONS.get(key);
-        if (icon != null) return icon.location == null ? null : icon;
+        if (icon != null) return icon.pixels == null ? null : icon;
         PENDING.putIfAbsent(key, entity);
         return null;
     }
@@ -62,8 +127,7 @@ public final class MobIcons {
         var next = it.next();
         it.remove();
         LivingEntity entity = next.getValue();
-        // A burning or hurt mob would be captured with flames or a red tint; it is queued again when next drawn.
-        if (entity.isRemoved() || entity.isOnFire() || entity.hurtTime > 0 || entity.deathTime > 0) return;
+        if (entity.isRemoved()) return;
 
         Icon icon = FAILED;
         try {
@@ -86,28 +150,23 @@ public final class MobIcons {
     }
 
     private static void release(Icon icon) {
-        if (icon.location != null) Minecraft.getInstance().getTextureManager().release(icon.location);
+        if (icon.pixels == null) return;
+        icon.close();
+        icon.pixels.close();
     }
 
     private static Icon generate(LivingEntity entity, Key key) throws IOException {
-        NativeImage image;
         // A hand-drawn icon in a resource pack always wins.
         var drawn = Minecraft.getInstance().getResourceManager().getResource(
                 EntityType.getKey(key.type).withPath(p -> "textures/hudcompassfaces/" + p + ".png"));
         if (drawn.isPresent()) {
             try (var in = drawn.get().open()) {
-                image = NativeImage.read(in);
+                return new Icon(NativeImage.read(in), 1);
             }
-        } else {
-            image = IconRenderer.render(renderer(entity), entity, key.skin,
-                    key.mode == FacesConfig.IconMode.HEAD_FIRST, IconSpec.load(key.type));
         }
-        if (image == null) return FAILED;
-
-        int width = image.getWidth(), height = image.getHeight();
-        ResourceLocation location = ResourceLocation.fromNamespaceAndPath(HudCompassFaces.MODID, "icon/" + nextId++);
-        Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(image));
-        return new Icon(location, width, height);
+        var picture = IconRenderer.render(renderer(entity), entity,
+                key.mode == FacesConfig.IconMode.HEAD_FIRST, IconSpec.load(key.type));
+        return picture == null ? FAILED : new Icon(picture.image(), picture.density());
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

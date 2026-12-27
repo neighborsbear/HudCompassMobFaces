@@ -28,6 +28,13 @@ public final class FacesConfig {
             .translation("hudcompassfaces.config.maxIcons").defineInRange("maxIcons", 16, 1, 100);
     public static final ModConfigSpec.IntValue ICON_SIZE = B
             .translation("hudcompassfaces.config.iconSize").defineInRange("iconSize", 10, 4, 24);
+    public static final ModConfigSpec.IntValue BORDER = B
+            .comment("Thickness of the border around icons. 0 turns it off.")
+            .translation("hudcompassfaces.config.border").defineInRange("border", 1, 0, 4);
+    public static final ModConfigSpec.ConfigValue<String> BORDER_COLOR = B
+            .comment("Border colour as #RRGGBB.")
+            .translation("hudcompassfaces.config.borderColor")
+            .define("borderColor", "#000000", o -> o instanceof String c && c.matches("#[0-9a-fA-F]{6}"));
     public static final ModConfigSpec.ConfigValue<List<? extends String>> HIDDEN = B
             .comment("Entity ids that are never shown, for example \"minecraft:bat\".")
             .translation("hudcompassfaces.config.hidden")
@@ -37,4 +44,10 @@ public final class FacesConfig {
     public static final ModConfigSpec SPEC = B.build();
 
     private FacesConfig() {}
+
+    /** In the byte order textures use: alpha, blue, green, red. */
+    static int borderColor() {
+        int rgb = Integer.parseInt(BORDER_COLOR.get().substring(1), 16);
+        return 0xFF000000 | (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16 & 0xFF;
+    }
 }

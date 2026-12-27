@@ -8,5 +8,7 @@
   "hudcompassfaces.config.maxIcons": "Maximum icons",
   "hudcompassfaces.config.iconSize": "Icon size",
   "hudcompassfaces.config.hidden": "Hidden mobs",
-  "curios.identifier.compass": "Compass"
+  "curios.identifier.compass": "Compass",
+  "hudcompassfaces.config.border": "Border thickness (0 = off)",
+  "hudcompassfaces.config.borderColor": "Border colour"
 }

@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.math.Axis;
+import hudcompassfaces.mixin.LivingEntityRendererAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HeadedModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -20,10 +21,12 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.AbstractFish;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -31,15 +34,22 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Renders a mob's face straight from the front or the side and reads back exactly one pixel per texture pixel,
- * so icons are the mob's own pixel art with no smoothing.
+ * Draws a mob's face straight from the front or the side, the way the game shows it, and reads it back as pixel art.
+ * One icon pixel is one texture pixel. Only where parts sit between pixels or at an angle does the icon use two or
+ * four times as many. Nothing is ever smoothed.
  */
 final class IconRenderer {
     private static final int CANVAS = 512;
-    private static final int MAX_ICON = 64;
+    private static final int MAX_ICON = 96;
+    /** Pictures are first taken this many times finer than the texture. */
+    private static final int FINE = 4;
+    /** Layers that show what a mob carries or wears, or passing effects, rather than the mob itself. */
+    private static final Pattern NOT_THE_MOB = Pattern.compile("(?i).*(item|armor|cape|elytra|customhead|arrow|stinger"
+            + "|stuckin|spinattack|saddle|energyswirl|power|carried|carrying|holds|onshoulder|crackiness|flower|decor|wind|mushroom|wardenemissive).*");
     /** Above this, the front view is taken to show a pair of eyes. */
     private static final float EYES = 0.12f;
 
@@ -51,60 +61,123 @@ final class IconRenderer {
 
     private IconRenderer() {}
 
-    static NativeImage render(EntityRenderer<LivingEntity> renderer, LivingEntity entity, ResourceLocation skin,
-                              boolean headOnly, IconSpec spec) {
-        Object model = renderer instanceof LivingEntityRenderer<?, ?> living ? living.getModel() : renderer;
-        List<ModelPart> parts = headOnly ? HeadFinder.find(model, spec.parts()) : List.of();
-        if (!parts.isEmpty()) {
-            Map<ModelPart, float[]> turned = new HashMap<>();
-            spec.rotate().forEach((name, angles) -> {
-                ModelPart part = HeadFinder.named(model, name);
-                if (part != null) turned.put(part, angles);
-            });
-            NativeImage image = choose((yaw, pose, buffers) -> drawParts(parts, turned, yaw != 0, skin, pose, buffers), skin, spec,
-                    !(model instanceof HeadedModel));
+    static Picture render(EntityRenderer<LivingEntity> renderer, LivingEntity original, boolean headOnly, IconSpec hints) {
+        IconSpec spec = hints;
+        LivingEntity copy = null;
+        try {
+            copy = Sitter.copy(original);
+        } catch (RuntimeException ignored) {
+            // Some mobs cannot be created on the client; draw the real one instead.
+        }
+        LivingEntity entity = copy == null ? original : copy;
+        ResourceLocation skin = renderer.getTextureLocation(entity);
+        Drawing body = (yaw, pose, buffers) -> drawBody(entity, pose, buffers);
+
+        // A fish's head runs straight on into its body, so only the whole fish is recognisable.
+        if (headOnly && entity instanceof AbstractFish && spec == IconSpec.AUTO) spec = IconSpec.WHOLE_SIDE;
+        boolean whole = !headOnly || spec.parts().contains(IconSpec.WHOLE);
+        if (!(renderer instanceof LivingEntityRenderer<?, ?> living)) {
+            Picture image = whole ? null : fromParts(renderer, skin, spec);
+            return image != null ? image : withGecko(renderer, body, skin, spec, whole);
+        }
+        if (!whole && !spec.rotate().isEmpty()) {
+            Picture image = fromParts(living.getModel(), skin, spec);
             if (image != null) return image;
         }
 
-        // GeckoLib only knows its bones once the mob has been drawn.
-        Drawing body = (yaw, pose, buffers) -> drawBody(entity, pose, buffers);
-        if (headOnly) {
-            measure(body, 0);
+        List<RenderLayer<?, ?>> layers = ((LivingEntityRendererAccessor) living).hudcompassfaces$layers();
+        List<RenderLayer<?, ?>> allLayers = List.copyOf(layers);
+        layers.removeIf(IconRenderer::isNotTheMob);
+        Runnable restore = whole ? null : HeadFinder.isolateHead(living.getModel(), layers, spec.parts());
+        try {
+            if (restore != null) {
+                Picture image = choose(body, skin, spec, !(living.getModel() instanceof HeadedModel));
+                if (image != null) return image;
+                restore.run();
+                restore = null;
+            }
+            return choose(body, skin, spec, !whole);
+        } finally {
+            if (restore != null) restore.run();
+            layers.clear();
+            layers.addAll(allLayers);
+        }
+    }
+
+    private static boolean isNotTheMob(RenderLayer<?, ?> layer) {
+        for (Class<?> c = layer.getClass(); c != RenderLayer.class && c != null; c = c.getSuperclass())
+            if (NOT_THE_MOB.matcher(c.getSimpleName()).matches()) return true;
+        return false;
+    }
+
+    /** Draws parts of a model directly, for renderers that keep a model of their own and for posed icons. */
+    private static Picture fromParts(Object model, ResourceLocation skin, IconSpec spec) {
+        List<ModelPart> parts = HeadFinder.find(model, spec.parts());
+        if (parts.isEmpty()) return null;
+        Map<ModelPart, float[]> turned = new HashMap<>();
+        spec.rotate().forEach((name, angles) -> {
+            ModelPart part = HeadFinder.named(model, name);
+            if (part != null) turned.put(part, angles);
+        });
+        return choose((yaw, pose, buffers) -> drawParts(parts, turned, skin, pose, buffers), skin, spec,
+                !(model instanceof HeadedModel));
+    }
+
+    private static Picture withGecko(Object renderer, Drawing body, ResourceLocation skin, IconSpec spec, boolean whole) {
+        if (!whole) {
+            // GeckoLib only knows its bones once the mob has been drawn.
+            measure(body, 0, 0);
             Runnable restore = HeadFinder.isolateGeckoHead(renderer, spec.parts());
             if (restore != null) {
                 try {
-                    NativeImage image = choose(body, skin, spec, true);
+                    Picture image = choose(body, skin, spec, true);
                     if (image != null) return image;
                 } finally {
                     restore.run();
                 }
             }
         }
-        return choose(body, skin, spec, headOnly);
+        return choose(body, skin, spec, !whole);
     }
 
-    private static NativeImage choose(Drawing drawing, ResourceLocation skin, IconSpec spec, boolean trim) {
-        if (spec.view() == IconSpec.View.SIDE) return finish(capture(drawing, 90, skin), spec, trim, true);
-        NativeImage front = finish(capture(drawing, 0, skin), spec, trim, false);
-        if (front == null || spec.view() == IconSpec.View.FRONT) return front;
-        NativeImage side = finish(capture(drawing, 90, skin), spec, trim, true);
-        if (side == null) return front;
+    /** @param density icon pixels per texture pixel */
+    record Picture(NativeImage image, int density) {}
+
+    /** A finished icon, and the same picture at one pixel per texture pixel for judging where the eyes are. fullWidth is before any neck was cut off. */
+    private record Face(NativeImage icon, int density, NativeImage plain, int fullWidth) {
+        Picture take() {
+            plain.close();
+            return new Picture(icon, density);
+        }
+
+        void close() {
+            plain.close();
+            icon.close();
+        }
+    }
+
+    private static Picture choose(Drawing drawing, ResourceLocation skin, IconSpec spec, boolean trim) {
+        Face front = spec.view() == IconSpec.View.SIDE ? null : finish(capture(drawing, 0, skin), spec, trim, false);
+        if (front != null && spec.view() == IconSpec.View.FRONT) return front.take();
+        Face side = finish(capture(drawing, 90, skin), spec, trim, true);
+        if (side == null) return front == null ? null : front.take();
+        if (front == null) return side.take();
         if (eyesAreOnTheSide(front, side)) {
             front.close();
-            return side;
+            return side.take();
         }
         side.close();
-        return front;
+        return front.take();
     }
 
     /** Fish, horses and whales have long, narrow heads with an eye on each side. Without any eyes, the front wins. */
-    private static boolean eyesAreOnTheSide(NativeImage front, NativeImage side) {
-        float frontScore = eyeScore(front), sideScore = sideEyeScore(side);
-        if (sideScore < 0.3f || sideScore <= frontScore) return false;
-        return frontScore < EYES || side.getWidth() >= front.getWidth() * 1.3f;
+    private static boolean eyesAreOnTheSide(Face front, Face side) {
+        float frontScore = eyeScore(front.plain), sideScore = sideEyeScore(side.plain);
+        if (sideScore < 0.3f || sideScore < frontScore) return false;
+        return frontScore < EYES || side.fullWidth >= front.fullWidth * 1.3f;
     }
 
-    private static void drawParts(List<ModelPart> parts, Map<ModelPart, float[]> turned, boolean side, ResourceLocation skin, PoseStack pose, MultiBufferSource buffers) {
+    private static void drawParts(List<ModelPart> parts, Map<ModelPart, float[]> turned, ResourceLocation skin, PoseStack pose, MultiBufferSource buffers) {
         VertexConsumer buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(skin));
         for (ModelPart part : parts) {
             // Models are shared and keep the pose of the last mob drawn; use the resting pose for the icon.
@@ -113,9 +186,6 @@ final class IconRenderer {
             boolean visible = part.visible;
             tree.forEach(ModelPart::resetPose);
             part.visible = true;
-            // From the side, level the head so it lines up with the pixels. From the front, keep a real tilt
-            // (a hoglin shows its face that way) but not a slight one.
-            if (side || Math.abs(part.xRot) + Math.abs(part.yRot) + Math.abs(part.zRot) < 0.3f) part.setRotation(0, 0, 0);
             List<ModelPart> tack = HeadFinder.equipment(part).stream().filter(p -> p.visible).toList();
             tack.forEach(p -> p.visible = false);
             for (ModelPart p : tree) {
@@ -155,32 +225,44 @@ final class IconRenderer {
         }
     }
 
-    private static Geometry measure(Drawing drawing, float yaw) {
+    private static Geometry measure(Drawing drawing, float yaw, float roll) {
         Geometry geometry = new Geometry();
         PoseStack pose = new PoseStack();
+        pose.mulPose(Axis.ZP.rotationDegrees(roll));
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
         drawing.draw(yaw, pose, type -> geometry);
         return geometry;
     }
 
-    /** One output pixel per texture pixel, or null when nothing would be visible. */
+    /** The view at FINE pixels per texture pixel, lined up so that every FINE x FINE block is one texture pixel. */
     private static NativeImage capture(Drawing drawing, float yaw, ResourceLocation skin) {
-        Geometry g = measure(drawing, yaw);
+        Geometry g = measure(drawing, yaw, 0);
+        float roll = 0;
+        if (yaw != 0) {
+            // Horses hold their head at a slight angle; level it so the pixels stay square.
+            float tilt = g.tilt();
+            if (Math.abs(tilt) > 0.5f && Math.abs(tilt) < 31) {
+                roll = -tilt;
+                g = measure(drawing, yaw, roll);
+            }
+        }
         if (!(g.maxX > g.minX) || !(g.maxY > g.minY) || Float.isInfinite(g.maxX - g.minX + g.maxY - g.minY)) return null;
         g.findGrid(skin);
         float extent = Math.max(g.maxX - g.minX, g.maxY - g.minY);
-        float pitch = Math.max(g.pitch, extent / (MAX_ICON * 2));
+        float pitch = Math.max(g.pitch / FINE, extent / (CANVAS / 2f - 2 * FINE));
 
-        // Whole texture pixels around the reference corner. Overlays stick out by half a pixel, which is left out.
-        int left = Mth.ceil((g.gridX - g.minX) / pitch - 0.51f), top = Mth.ceil((g.gridY - g.minY) / pitch - 0.51f);
-        int width = left + Mth.ceil((g.maxX - g.gridX) / pitch - 0.51f), height = top + Mth.ceil((g.maxY - g.gridY) / pitch - 0.51f);
-        int cell = Math.min(CANVAS / Math.max(width, height), 15);
+        int left = Mth.ceil((g.gridX - g.minX) / pitch - 0.01f), top = Mth.ceil((g.gridY - g.minY) / pitch - 0.01f);
+        left = Mth.positiveCeilDiv(left, FINE) * FINE;
+        top = Mth.positiveCeilDiv(top, FINE) * FINE;
+        int width = left + Mth.ceil((g.maxX - g.gridX) / pitch - 0.01f), height = top + Mth.ceil((g.maxY - g.gridY) / pitch - 0.01f);
+        int cell = Math.min(CANVAS / Math.max(width, height), 5);
         if (cell < 1 || width < 1 || height < 1) return null;
 
         PoseStack pose = new PoseStack();
         float scale = cell / pitch;
         pose.scale(scale, scale, -scale);
         pose.translate(left * pitch - g.gridX, top * pitch - g.gridY, -(g.minZ + g.maxZ) / 2);
+        pose.mulPose(Axis.ZP.rotationDegrees(roll));
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
 
         Minecraft mc = Minecraft.getInstance();
@@ -225,33 +307,67 @@ final class IconRenderer {
     }
 
     /** Cuts away empty borders and, when the shape is so tall that it must include a neck or a body, what is below the face. */
-    private static NativeImage finish(NativeImage src, IconSpec spec, boolean trim, boolean side) {
+    private static Face finish(NativeImage src, IconSpec spec, boolean trim, boolean side) {
         if (src == null) return null;
         try (src) {
-            int x0 = src.getWidth(), y0 = src.getHeight(), x1 = -1, y1 = -1;
-            for (int pass = 0; pass < 2; pass++) {
-                int limit = pass == 0 ? src.getHeight() - 1 : y1, from = pass == 0 ? 0 : y0;
-                x0 = src.getWidth(); y0 = src.getHeight(); x1 = y1 = -1;
-                for (int y = from; y <= limit; y++)
-                    for (int x = 0; x < src.getWidth(); x++)
-                        if (opaque(src.getPixelRGBA(x, y))) {
-                            x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-                            y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-                        }
-                if (x1 < 0) return null;
-                if (pass == 1) break;
-                int w = x1 - x0 + 1, h = y1 - y0 + 1;
-                if (spec.keep() > 0) y1 = y0 + Math.max(1, Math.round(h * spec.keep())) - 1;
-                else if (trim && side && w >= 8 && h > w) y1 = y0 + Math.round(w * 0.8f) - 1;
-                else if (trim && !side && h > w * 1.9f) y1 = y0 + Math.round(w * 1.3f) - 1;
+            int[] box = bounds(src, src.getHeight());
+            if (box == null) return null;
+            int w = box[2] - box[0], h = box[3] - box[1], cut = box[3];
+            if (spec.keep() > 0) cut = box[1] + Math.round(h * spec.keep());
+            else if (trim && side && w >= 8 * FINE && h > w * 0.8f) {
+                // Horses and camels: keep the head and the start of the neck, not all of it.
+                int[] head = bounds(src, box[1] + h / 2);
+                box[0] = head[0];
+                box[2] = head[2];
+                cut = box[1] + Math.round((head[2] - head[0]) * 1.1f);
             }
-            int w = x1 - x0 + 1, h = y1 - y0 + 1, step = Mth.ceil(Math.max(w, h) / (float) MAX_ICON);
-            NativeImage out = new NativeImage(Mth.ceil(w / (float) step), Mth.ceil(h / (float) step), true);
-            for (int y = 0; y < out.getHeight(); y++)
-                for (int x = 0; x < out.getWidth(); x++)
-                    out.setPixelRGBA(x, y, src.getPixelRGBA(x0 + x * step, y0 + y * step));
-            return out;
+            else if (trim && !side && h > w * 1.9f) cut = box[1] + Math.round(w * 1.3f);
+            box[3] = Math.min(box[3], Math.max(cut, box[1] + 1));
+
+            NativeImage plain = sample(src, box, FINE);
+            int step = isMadeOfBlocks(src, box, FINE) ? FINE : isMadeOfBlocks(src, box, FINE / 2) ? FINE / 2 : 1;
+            while (Math.max(box[2] - box[0], box[3] - box[1]) / step > MAX_ICON) step *= 2;
+            return new Face(sample(src, box, step), Math.max(1, FINE / step), plain, w);
         }
+    }
+
+    /** Left, top, right and bottom (exclusive) of everything visible above the limit. */
+    private static int[] bounds(NativeImage src, int limit) {
+        int x0 = src.getWidth(), y0 = src.getHeight(), x1 = -1, y1 = -1;
+        for (int y = 0; y < Math.min(limit, src.getHeight()); y++)
+            for (int x = 0; x < src.getWidth(); x++)
+                if (opaque(src.getPixelRGBA(x, y))) {
+                    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+                    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+                }
+        return x1 < 0 ? null : new int[]{x0, y0, x1 + 1, y1 + 1};
+    }
+
+    /** Whether every size x size block inside the box has a single colour, so one pixel can stand for it. */
+    private static boolean isMadeOfBlocks(NativeImage src, int[] box, int size) {
+        for (int y = box[1]; y < box[3]; y++)
+            for (int x = box[0]; x < box[2]; x++) {
+                int a = pixel(src, box, x, y), b = pixel(src, box, x / size * size, y / size * size);
+                if (a != b) return false;
+            }
+        return true;
+    }
+
+    /** Takes one pixel from each block of the given size, without mixing colours. */
+    private static NativeImage sample(NativeImage src, int[] box, int size) {
+        int left = box[0] / size, top = box[1] / size;
+        int width = Mth.positiveCeilDiv(box[2], size) - left, height = Mth.positiveCeilDiv(box[3], size) - top;
+        NativeImage out = new NativeImage(width, height, true);
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                out.setPixelRGBA(x, y, pixel(src, box, (left + x) * size + size / 2, (top + y) * size + size / 2));
+        return out;
+    }
+
+    private static int pixel(NativeImage src, int[] box, int x, int y) {
+        if (x < box[0] || y < box[1] || x >= box[2] || y >= box[3]) return 0;
+        int p = src.getPixelRGBA(x, y);
+        return opaque(p) ? p : 0;
     }
 
     /** How strongly the picture shows a mirrored pair of spots that stand out from what surrounds them. */
@@ -312,6 +428,20 @@ final class IconRenderer {
         float pitch = 1 / 16f, gridX, gridY;
         private final List<float[]> vertices = new ArrayList<>();
 
+        /** How far the biggest visible face is turned within the picture, in degrees between -45 and 45. */
+        float tilt() {
+            float largest = 0, tilt = 0;
+            for (int i = 0; i + 3 < vertices.size(); i += 4) {
+                float[] a = vertices.get(i), b = vertices.get(i + 1), c = vertices.get(i + 2);
+                float area = Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]));
+                if (area <= largest * 1.001f) continue;
+                largest = area;
+                float angle = (float) Math.toDegrees(Math.atan2(b[1] - a[1], b[0] - a[0]));
+                tilt = angle - 90 * Math.round(angle / 90);
+            }
+            return tilt;
+        }
+
         void findGrid(ResourceLocation skin) {
             gridX = minX;
             gridY = minY;
@@ -331,7 +461,7 @@ final class IconRenderer {
                     v0 = Math.min(v0, v[4]); v1 = Math.max(v1, v[4]);
                 }
                 float pixels = (v1 - v0) * texH, area = (x1 - x0) * (y1 - y0);
-                if (z1 - z0 > 0.01f || area < 1e-4f || pixels < 0.5f || (u1 - u0) * texW < 0.5f) continue;
+                if (z1 - z0 > 0.01f || !straight(i) || area < 1e-4f || pixels < 0.5f || (u1 - u0) * texW < 0.5f) continue;
                 faces.add(new float[]{(y1 - y0) / pixels, x0, y0, area});
                 largest = Math.max(largest, area);
             }
@@ -344,6 +474,12 @@ final class IconRenderer {
                 gridX = best[1];
                 gridY = best[2];
             }
+        }
+
+        /** Whether the face's sides run along the picture's sides. */
+        private boolean straight(int first) {
+            float[] a = vertices.get(first), b = vertices.get(first + 1);
+            return Math.min(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) < 1e-3f;
         }
 
         @Override public VertexConsumer addVertex(float x, float y, float z) {

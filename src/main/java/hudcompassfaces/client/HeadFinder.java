@@ -13,9 +13,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /** Finds the part of a mob's model that carries its face, whatever kind of model the mob uses. */
@@ -63,6 +66,46 @@ final class HeadFinder {
         return false;
     }
 
+    /**
+     * Stops a mob's model and the extra layers on it (wool, clothes, markings) from drawing anything but the head,
+     * so the game itself can draw the head exactly as it looks in the world. Returns a task that undoes it, or null
+     * when the model has no head to keep.
+     */
+    static Runnable isolateHead(Object model, List<?> layers, List<String> wanted) {
+        List<ModelPart> heads = find(model, wanted);
+        if (heads.isEmpty()) return null;
+        Map<ModelPart, Boolean> before = new IdentityHashMap<>();
+        drawOnly(model, heads, before);
+        for (Object layer : layers) {
+            for (Class<?> c = layer.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field field : c.getDeclaredFields()) {
+                    if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
+                    try {
+                        field.setAccessible(true);
+                        if (field.get(layer) instanceof EntityModel<?> own && own != model) drawOnly(own, find(own, wanted), before);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        return () -> before.forEach((part, skip) -> part.skipDraw = skip);
+    }
+
+    private static void drawOnly(Object model, List<ModelPart> heads, Map<ModelPart, Boolean> before) {
+        List<Named<ModelPart>> all = new ArrayList<>();
+        collect(model, all, 0);
+        Set<ModelPart> keep = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ModelPart head : heads) {
+            head.getAllParts().forEach(keep::add);
+            equipment(head).forEach(keep::remove);
+        }
+        for (Named<ModelPart> n : all) {
+            if (keep.contains(n.part)) continue;
+            before.putIfAbsent(n.part, n.part.skipDraw);
+            n.part.skipDraw = true;
+        }
+    }
+
     /** Saddles, bridles and reins inside a part, which are hidden on the icon. */
     static List<ModelPart> equipment(ModelPart part) {
         List<Named<ModelPart>> all = new ArrayList<>();
@@ -99,7 +142,7 @@ final class HeadFinder {
         if (name.contains("head") && !name.matches(".*(saddle|band|wear|gear|strap|bridle|less).*")) return 7;
         if (name.matches("face|skull")) return 6;
         if (name.equals("body")) return 3;
-        if (name.matches("segment_?0|torso|main_?body")) return 2;
+        if (name.matches("torso|main_?body")) return 2;
         return 0;
     }
 
