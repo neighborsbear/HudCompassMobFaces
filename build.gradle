@@ -24,4 +24,4 @@ processResources {
     filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
 }
 
-jar { from('LICENSE.txt') }
+jar { from('LICENSE.txt', 'THIRD-PARTY-NOTICES.txt') }

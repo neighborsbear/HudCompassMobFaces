@@ -51,4 +51,4 @@ Java 21과 Gradle 8.14로 `gradle build`를 실행합니다.
 
 ## 라이선스
 
-MIT
+MIT. 로고는 Hud Compass(gigaherz)의 로고를 BSD 라이선스에 따라 바탕으로 썼습니다([고지](THIRD-PARTY-NOTICES.txt)).

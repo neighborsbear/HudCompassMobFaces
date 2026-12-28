@@ -66,7 +66,7 @@ Run `gradle build` with Java 21 and Gradle 8.14.
 
 ## Credits
 
-Hud Compass is made by gigaherz. This is an unofficial add-on and contains none of its code or assets.
+Hud Compass is made by gigaherz. This is an unofficial add-on. Its logo is based on the Hud Compass logo (BSD license, see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)).
 
 ## License
 
