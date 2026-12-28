@@ -1,11 +1,16 @@
 modLoader="javafml"
 loaderVersion="[4,)"
-license="All Rights Reserved"
+license="MIT"
+issueTrackerURL="https://github.com/neighborsbear/HudCompassMobFaces/issues"
 
 [[mods]]
 modId="hudcompassfaces"
 version="${version}"
 displayName="Hud Compass Mob Faces"
+authors="neighborsbear"
+displayURL="https://github.com/neighborsbear/HudCompassMobFaces"
+logoFile="logo.png"
+logoBlur=false
 description='''Shows the faces of nearby mobs, including modded ones, on the HUD Compass bar.'''
 
 [[mixins]]
