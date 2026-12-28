@@ -37,7 +37,7 @@ public final class MobFaceOverlay {
         Vec3 eye = mc.player.getPosition(partial);
         float yaw = Mth.lerp(partial, mc.player.yHeadRotO, mc.player.yHeadRot);
         int range = FacesConfig.RANGE.get();
-        int size = FacesConfig.ICON_SIZE.get();
+        int size = FacesConfig.FACE_SIZE.get();
         float centerX = graphics.guiWidth() / 2;
 
         List<Target> targets = findTargets(mc, eye, range);
@@ -81,6 +81,7 @@ public final class MobFaceOverlay {
     /** Works in screen pixels: every icon pixel becomes a whole number of them, so nothing is blurred or uneven. */
     private static void draw(GuiGraphics graphics, LivingEntity entity, float x, int size, float alpha) {
         int guiScale = Math.max(1, (int) Minecraft.getInstance().getWindow().getGuiScale());
+        int dot = Math.max(1, Math.round(size * guiScale / 8f));
         graphics.pose().pushPose();
         graphics.pose().scale(1f / guiScale, 1f / guiScale, 1);
         graphics.pose().translate(Math.round(x * guiScale), CENTER_Y * guiScale, 0);
@@ -90,10 +91,10 @@ public final class MobFaceOverlay {
 
         MobIcons.Icon icon;
         if (entity instanceof AbstractClientPlayer player) {
-            int side = 8 * Math.max(1, Math.round(size * guiScale / 8f));
+            int side = 8 * dot;
             PlayerFaceRenderer.draw(graphics, player.getSkin(), -side / 2, -side / 2, side);
         } else if ((icon = MobIcons.get(entity)) != null) {
-            var texture = icon.texture(size * guiScale, FacesConfig.BORDER.get() * Math.max(1, guiScale / 2), FacesConfig.borderColor());
+            var texture = icon.texture(dot, FacesConfig.BORDER.get() * Math.max(1, guiScale / 2), FacesConfig.borderColor());
             int w = icon.width, h = icon.height;
             graphics.blit(texture, -w / 2, -h / 2, w, h, 0, 0, w, h, w, h);
         } else {

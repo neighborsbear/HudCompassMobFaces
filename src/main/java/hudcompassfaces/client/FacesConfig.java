@@ -26,8 +26,10 @@ public final class FacesConfig {
             .translation("hudcompassfaces.config.range").defineInRange("range", 48, 8, 256);
     public static final ModConfigSpec.IntValue MAX_ICONS = B
             .translation("hudcompassfaces.config.maxIcons").defineInRange("maxIcons", 16, 1, 100);
-    public static final ModConfigSpec.IntValue ICON_SIZE = B
-            .translation("hudcompassfaces.config.iconSize").defineInRange("iconSize", 10, 4, 24);
+    public static final ModConfigSpec.IntValue FACE_SIZE = B
+            .comment("Size of an ordinary 8 pixel wide face, such as a zombie's. Every other mob uses the same pixel size,",
+                    "so mobs with more pixels look larger. Rounded so that pixels stay sharp.")
+            .translation("hudcompassfaces.config.faceSize").defineInRange("faceSize", 4, 1, 16);
     public static final ModConfigSpec.IntValue BORDER = B
             .comment("Thickness of the border around icons. 0 turns it off.")
             .translation("hudcompassfaces.config.border").defineInRange("border", 1, 0, 4);

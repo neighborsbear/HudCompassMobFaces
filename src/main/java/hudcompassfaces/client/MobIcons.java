@@ -50,19 +50,18 @@ public final class MobIcons {
 
         /**
          * A texture to be shown one to one on screen pixels: enlarged by a whole number, with a border around it.
-         * @param room how many screen pixels the longer side should roughly take
+         * @param dot how many screen pixels one texture pixel takes, the same for every mob so they keep their real proportions
          */
-        ResourceLocation texture(int room, int border, int borderColor) {
-            List<Integer> wanted = List.of(room, border, borderColor);
+        ResourceLocation texture(int dot, int border, int borderColor) {
+            List<Integer> wanted = List.of(dot, border, borderColor);
             if (wanted.equals(madeFor)) return location;
             close();
             madeFor = wanted;
 
             int longest = Math.max(pixels.getWidth(), pixels.getHeight());
-            // Every texture pixel takes the same whole number of screen pixels, whatever the icon's density.
-            int zoom = Math.max(1, Math.round((float) room * density / longest)), skip = density;
-            while (zoom > 1 && longest * zoom / skip > room * 1.3f) zoom--;
-            while (longest * zoom / skip > room * 1.3f) skip++;
+            int zoom = dot, skip = density;
+            // Only oversized pictures, such as large hand-drawn ones, are shrunk to fit.
+            while (longest * zoom / skip > MAX_DOTS * dot) skip++;
             int w = Math.max(1, pixels.getWidth() * zoom / skip), h = Math.max(1, pixels.getHeight() * zoom / skip);
             width = w + border * 2;
             height = h + border * 2;
@@ -99,6 +98,8 @@ public final class MobIcons {
         }
     }
 
+    /** The longest side an icon may have, in texture pixels. The largest vanilla one is the warden with 36. */
+    private static final int MAX_DOTS = 40;
     private static final Map<Key, Icon> ICONS = new LinkedHashMap<>(64, 0.75f, true);
     private static final Map<Key, LivingEntity> PENDING = new LinkedHashMap<>();
     private static int nextId;

@@ -6,7 +6,7 @@
   "hudcompassfaces.config.showPlayers": "Show players",
   "hudcompassfaces.config.range": "Range (blocks)",
   "hudcompassfaces.config.maxIcons": "Maximum icons",
-  "hudcompassfaces.config.iconSize": "Icon size",
+  "hudcompassfaces.config.faceSize": "Face size (of a zombie)",
   "hudcompassfaces.config.hidden": "Hidden mobs",
   "curios.identifier.compass": "Compass",
   "hudcompassfaces.config.border": "Border thickness (0 = off)",

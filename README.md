@@ -12,6 +12,7 @@ See who is around you at a glance. This add-on for **Hud Compass** puts the face
 - **Works with mobs from other mods.** Icons are made automatically, for ordinary models and for GeckoLib models. Mobs with a very unusual shape may need a small hint file (see below).
 - **Looks that differ get their own icon.** Tropical fish patterns, sheep colours, horse coats, villager professions and more.
 - **Crisp pixel art.** Icons are never smoothed or blurred.
+- **Real proportions.** Every mob uses the same pixel size, so a chicken looks small and a warden looks big.
 - **Curios support (optional).** Adds a compass slot. A compass worn there turns the HUD on, just like one in your inventory or hand.
 
 ![Icons of the vanilla mobs](https://raw.githubusercontent.com/neighborsbear/HudCompassMobFaces/main/docs/images/all-icons.png)
@@ -21,7 +22,7 @@ See who is around you at a glance. This add-on for **Hud Compass** puts the face
 Open *Mods > Hud Compass Mob Faces > Config* to change:
 
 - which mobs are shown (hostile, other, players) and a list of hidden mobs
-- range, maximum number of icons, icon size
+- range, maximum number of icons, face size
 - border thickness and colour
 - face only, or the whole mob
 
